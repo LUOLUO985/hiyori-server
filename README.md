@@ -63,7 +63,50 @@ pkill -f hiyori-mall-server; cd hiyori-server && mvn -q package -DskipTests && n
 再把 `products.csv` 里那一行的 `image` 填成 `products/f001.jpg`。
 
 > **上线之后不要再改 `V2__seed_data.sql`**（Flyway 会校验它，改了后端起不来）。
-> 上线后改商品请用管理员接口，或者新增 `V3__xxx.sql`。
+> 上线后改商品请用小程序里的「商品管理」（见下），不要再改 CSV 重新导入——会覆盖店主在线上改过的数据。
+
+## 店主在小程序里管理商品（上线后日常用这个）
+
+店主微信登录后，「我的 → 商品管理（店主）」：
+
+- 搜名字 / 英文名 / 条码，或点「扫码」扫商品条码直接找到；按分类、在售 / 已下架筛选；
+- 每行右边的开关直接上架 / 下架；
+- 点进去编辑：拍照换图（自动压缩 + 生成缩略图）、改分类、中英文名、规格、条码（可扫码）、原价 / 特价、
+  一键 9 / 8 / 7 / 5 折、促销说明（如「2件3€」）、备注、删除；
+- 浏览商品详情时，店主还会看到「✏️ 编辑」按钮，直接改这一件。
+
+「我的 → 首页轮播图（店主）」（商品管理页顶部也有入口）：首页顶部那几张大图（介绍图 / 特惠图）。
+
+- 每张可以上传横图（约 2:1），也可以只写文字（显示成彩色文字卡片）；有图又写了标题，标题叠在图片下方；
+- 设置点了跳到哪个分类（含「特价优惠」），或不跳；开关显示 / 隐藏；上移下移调顺序；删除；
+- 编辑时顶部实时预览首页效果，切到英文时预览英文标题。
+
+加店主：让对方先登录一次，再把他的 openid 加到服务器 `.env` 的 `APP_ADMIN_OPENIDS`（逗号分隔），
+`docker compose up -d --force-recreate server`；或者直接把 `app_user.role` 改成 `ADMIN`。
+
+### 店主密码（不用店主微信也能管理）
+
+「我的」页面最底下「店主入口」→ 输入店主密码 → 12 小时内有店主权限（会先用当前微信登录，过期要重新输）。
+
+- 服务器只存密码的摘要：`.env` 里的 `APP_OWNER_PIN_HASH`（为空 = 关闭这个功能）。
+- 防猜：同一个人连错 5 次锁 15 分钟；所有人 1 小时内合计错 10 次，整体锁 1 小时（锁定时输对也不放行）。
+  每次成功 / 输错都会写进日志：`docker compose logs server | grep 店主密码`。
+- **改密码**（旧密码换来的 12 小时权限会立即失效），在服务器上：
+
+```bash
+cd /srv/hiyori
+read -s -p "新密码: " P; echo
+python3 -c 'import hashlib,os,base64,sys;p=sys.argv[1];s=os.urandom(16);d=hashlib.pbkdf2_hmac("sha256",p.encode(),s,310000,32);print("APP_OWNER_PIN_HASH=pbkdf2_sha256:310000:%s:%s"%(base64.b64encode(s).decode(),base64.b64encode(d).decode()))' "$P" > /tmp/pin; unset P
+sed -i '/^APP_OWNER_PIN_HASH=/d' .env && cat /tmp/pin >> .env && rm /tmp/pin
+docker compose up -d --force-recreate server
+```
+
+- **关掉**：把 `.env` 里 `APP_OWNER_PIN_HASH=` 后面清空，再 `docker compose up -d --force-recreate server`。
+- 4 位数字密码只有一万种组合，建议用 6 位以上、不是生日的密码。
+
+店主上传的照片在服务器 `uploads/年月/` 目录（如 `uploads/202611/`），只在服务器上有（每天的自动备份只备份数据库，不含照片）。
+`deploy/upload.sh` 已排除这些目录，不会被删；建议偶尔下载一份到自己电脑：
+`rsync -az ubuntu@服务器IP:/srv/hiyori/uploads/ ~/WeChatProjects/hiyori-server/uploads/`。
 
 ## 接口一览
 
@@ -80,13 +123,18 @@ pkill -f hiyori-mall-server; cd hiyori-server && mvn -q package -DskipTests && n
 | POST | `/api/auth/login` `{code}` | – | `wx.login` 的 code → token |
 | GET | `/api/me` | 登录 | 当前用户 |
 | GET | `/api/admin/products` | 管理员 | 后台商品分页（含已下架） |
+| GET | `/api/admin/products/{id}` | 管理员 | 单个商品（含已下架） |
 | POST | `/api/admin/products` | 管理员 | 新建商品 |
 | PUT | `/api/admin/products/{id}` | 管理员 | 编辑商品 |
 | PATCH | `/api/admin/products/{id}/status` `{status}` | 管理员 | 上架 1 / 下架 0 |
 | DELETE | `/api/admin/products/{id}` | 管理员 | 删除（逻辑删除） |
-| POST | `/api/admin/upload` (multipart `file`) | 管理员 | 上传商品图，返回 `url` |
+| GET / POST / PUT / DELETE | `/api/admin/banners[/{id}]` | 管理员 | 首页轮播图增删改查；`PATCH /{id}/enabled` 显示 / 隐藏；`PUT /order {ids}` 调顺序 |
+| POST | `/api/admin/upload` (multipart `file`) | 管理员 | 上传商品图，返回 `path` / `thumbPath`（相对路径，存进商品）和 `url` |
 
 ## 部署到服务器（腾讯云轻量 2核2G，上海）
+
+> 已部署：`http://43.143.71.98`（2026-11-17）。服务器上原有的 Caddy 默认欢迎页已停用（`sudo systemctl disable --now caddy`），80 端口改给 Nginx。
+> 芬兰 → 上海直连上传只有约 20KB/秒，所以后端在**服务器上编译**（依赖走腾讯云 Maven 镜像），电脑只传源码；图片 rsync 只传新增/改动的。
 
 **第一次（约 15 分钟）**
 
@@ -95,7 +143,7 @@ pkill -f hiyori-mall-server; cd hiyori-server && mvn -q package -DskipTests && n
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
 ssh-copy-id ubuntu@服务器公网IP
 
-# 2. 你的电脑：打包并上传代码 + 商品图
+# 2. 你的电脑：上传源码 + 商品图（第一次约 110MB 图片，要一个多小时；断了重跑会接着传）
 cd ~/WeChatProjects/hiyori-server
 ./deploy/upload.sh ubuntu@服务器公网IP
 
@@ -110,16 +158,22 @@ cd /srv/hiyori && sudo bash deploy/server-setup.sh
 **微信登录**：服务器上 `nano /srv/hiyori/.env` 填 `WX_SECRET`（小程序后台 → 开发管理 → 开发设置），
 再 `cd /srv/hiyori && docker compose up -d server`。没填之前浏览商品不受影响，只是不能登录。
 
-**以后每次更新**：在电脑上再跑一次 `./deploy/upload.sh ubuntu@服务器公网IP`。
+**以后每次更新**：在电脑上再跑一次 `./deploy/upload.sh ubuntu@服务器公网IP`（只传改动，服务器上重新编译约 1 分钟）。
+
+**备案前想在 iPhone 上看到图片**：iPhone 微信只加载 https 图片。服务器上运行一次
+`cd /srv/hiyori && sudo bash deploy/ip-https.sh`，给 IP 签 Let's Encrypt 短期证书（自动续期），
+然后小程序 `BASE_URLS.test` 改成 `https://服务器IP`。
 
 **备案通过后**（换成域名 + HTTPS）：
 
-1. 域名解析：`api.你的域名` 的 A 记录指向服务器 IP；
-2. 服务器：`sudo apt install -y certbot python3-certbot-nginx`，把 `deploy/nginx.conf.example` 改好域名放到
-   `/etc/nginx/sites-available/hiyori`（`alias` 改成 `/srv/hiyori/uploads/`），`sudo certbot --nginx -d api.你的域名`；
-3. `.env` 里 `APP_PUBLIC_BASE_URL` 改成 `https://api.你的域名/files`，重启 server；
-4. 小程序后台 → 服务器域名：request 和 downloadFile 合法域名都填 `https://api.你的域名`；
-5. `utils/config.js` 的 `prod` 填域名，`ENV` 改成 `"prod"`，上传、提交审核。
+1. 域名解析：域名控制台加一条 A 记录，主机记录 `api`、记录值填服务器公网 IP（`api.gangbishui.cn`）；
+2. 服务器上运行一次（会检查解析、签证书、装 Nginx 配置、改 `.env` 图片地址、重启后端并自检）：
+   `cd /srv/hiyori && sudo bash deploy/domain-https.sh`
+   （服务器上还没有这个脚本的话，先在电脑上跑一次 `./deploy/upload.sh ubuntu@服务器公网IP`）
+3. 小程序后台 → 开发管理 → 开发设置 → 服务器域名：request、uploadFile、downloadFile 合法域名都填 `https://api.gangbishui.cn`；
+4. `utils/config.js` 的 `ENV` 改成 `"prod"`，上传，设为体验版测一遍，再提交审核。
+
+IP 的 HTTPS 配置会保留，换域名期间旧版本照样能用；确认新版没问题后不用管它。
 
 **备份**：每天 03:30 自动导出数据库到 `/srv/hiyori/backups/`（保留 14 天）。手动备份：`bash deploy/backup.sh`。
 建议偶尔把 `backups/` 下载到自己电脑：`scp ubuntu@服务器公网IP:/srv/hiyori/backups/*.gz ~/Downloads/`。

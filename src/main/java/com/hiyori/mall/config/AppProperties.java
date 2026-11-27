@@ -10,7 +10,8 @@ public record AppProperties(
         Wx wx,
         List<String> adminOpenids,
         Upload upload,
-        Cors cors) {
+        Cors cors,
+        Owner owner) {
 
     public record Jwt(String secret, long ttlHours) {}
 
@@ -19,4 +20,7 @@ public record AppProperties(
     public record Upload(String dir, String publicBaseUrl) {}
 
     public record Cors(List<String> allowedOrigins) {}
+
+    /** 店主密码：pinHash 为空 = 不开启；pinTtlHours = 输对后店主权限持续多久 */
+    public record Owner(String pinHash, long pinTtlHours) {}
 }

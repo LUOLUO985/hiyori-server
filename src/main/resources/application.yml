@@ -48,6 +48,10 @@ app:
     mock-login: true
   # 这些 openid 登录后自动成为管理员（老板 / 你自己），逗号分隔
   admin-openids: ${APP_ADMIN_OPENIDS:dev-admin}
+  # 店主密码：输对后 pin-ttl-hours 小时内有店主权限；pin-hash 为空 = 不开启（生成方法见 README）
+  owner:
+    pin-hash: ${APP_OWNER_PIN_HASH:}
+    pin-ttl-hours: ${APP_OWNER_PIN_TTL_HOURS:12}
   upload:
     # 图片不进入代码仓库；本地运行时通过 APP_UPLOAD_DIR 指向外部素材目录
     dir: ${APP_UPLOAD_DIR:./uploads}

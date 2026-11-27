@@ -38,6 +38,10 @@ public class AdminProductService {
         return PageResult.of(productMapper.selectPage(new Page<>(page, size), q), AdminProductVO::of);
     }
 
+    public AdminProductVO get(String id) {
+        return AdminProductVO.of(require(id));
+    }
+
     @Transactional
     @CacheEvict(cacheNames = {CatalogService.CACHE_HOME, CatalogService.CACHE_CATEGORIES}, allEntries = true)
     public AdminProductVO create(ProductSaveRequest req) {

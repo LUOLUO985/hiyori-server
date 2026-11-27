@@ -224,6 +224,103 @@ class ApiIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void adminCanReadSingleProductIncludingOffShelf() throws Exception {
+        String admin = "Bearer " + login("dev-admin");
+        mvc.perform(get("/api/admin/products/p140").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id", is("p140")))
+                .andExpect(jsonPath("$.data.cat", is("snack")));
+        mvc.perform(get("/api/admin/products/nope").header("Authorization", admin))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/products/p140")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void adminManagesHomeBanners() throws Exception {
+        String admin = "Bearer " + login("dev-admin");
+        int before = om.readTree(mvc.perform(get("/api/admin/banners").header("Authorization", admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).at("/data").size();
+
+        // 新建：图片 + 跳特价，排在最后
+        String res = mvc.perform(post("/api/admin/banners").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"冬季特惠\",\"titleEn\":\"Winter deals\",\"image\":\"/files/202611/x.jpg\",\"link\":\"deals\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sort", is(before)))
+                .andExpect(jsonPath("$.data.enabled", is(1)))
+                .andReturn().getResponse().getContentAsString();
+        long id = om.readTree(res).at("/data/id").asLong();
+
+        mvc.perform(get("/api/home"))
+                .andExpect(jsonPath("$.data.banners[" + before + "].title", is("冬季特惠")))
+                .andExpect(jsonPath("$.data.banners[" + before + "].link", is("deals")));
+
+        // 隐藏后首页看不到
+        mvc.perform(patch("/api/admin/banners/" + id + "/enabled").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":0}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/home")).andExpect(jsonPath("$.data.banners.length()", is(before)));
+
+        // 调顺序：挪到第一
+        JsonNode all = om.readTree(mvc.perform(get("/api/admin/banners").header("Authorization", admin))
+                .andReturn().getResponse().getContentAsString()).at("/data");
+        StringBuilder ids = new StringBuilder("[" + id);
+        for (JsonNode b : all) if (b.get("id").asLong() != id) ids.append(",").append(b.get("id").asLong());
+        ids.append("]");
+        mvc.perform(put("/api/admin/banners/order").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ids\":" + ids + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].id", is((int) id)));
+        // 少传 / 多传都拒绝
+        mvc.perform(put("/api/admin/banners/order").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ids\":[" + id + "]}"))
+                .andExpect(status().isBadRequest());
+
+        // 校验：没图没标题、跳转分类不存在
+        mvc.perform(post("/api/admin/banners").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"sub\":\"只有副标题\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/admin/banners/" + id).header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"x\",\"link\":\"nope\"}"))
+                .andExpect(status().isBadRequest());
+
+        // 删除，并把顺序还原（别的测试依赖首页第一张）
+        mvc.perform(delete("/api/admin/banners/" + id).header("Authorization", admin)).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/banners/" + id).header("Authorization", admin)).andExpect(status().isNotFound());
+        StringBuilder rest = new StringBuilder("[");
+        for (JsonNode b : all) if (b.get("id").asLong() != id) rest.append(rest.length() > 1 ? "," : "").append(b.get("id").asLong());
+        mvc.perform(put("/api/admin/banners/order").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"ids\":" + rest + "]}"))
+                .andExpect(status().isOk());
+
+        // 普通顾客不能动
+        String user = "Bearer " + login("someone");
+        mvc.perform(get("/api/admin/banners").header("Authorization", user)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void uploadReturnsRelativePathsAndMakesThumbnail() throws Exception {
+        String admin = "Bearer " + login("dev-admin");
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(1000, 750, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.io.ByteArrayOutputStream jpg = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "jpg", jpg);
+
+        String res = mvc.perform(multipart("/api/admin/upload")
+                        .file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", jpg.toByteArray()))
+                        .header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.path", startsWith("/files/")))
+                .andExpect(jsonPath("$.data.thumbPath", containsString("/thumb/")))
+                .andReturn().getResponse().getContentAsString();
+
+        String thumb = om.readTree(res).at("/data/thumbPath").asText();
+        byte[] body = mvc.perform(get(thumb)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        java.awt.image.BufferedImage t = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(body));
+        org.junit.jupiter.api.Assertions.assertEquals(480, t.getWidth());
+        org.junit.jupiter.api.Assertions.assertEquals(360, t.getHeight());
+    }
+
     private String login(String code) throws Exception {
         String res = mvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

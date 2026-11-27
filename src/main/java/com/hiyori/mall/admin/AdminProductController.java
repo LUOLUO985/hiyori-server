@@ -41,6 +41,12 @@ public class AdminProductController {
         return Result.ok(service.page(cat, keyword, status, page, size));
     }
 
+    /** 单个商品（含已下架），编辑页用 */
+    @GetMapping("/{id}")
+    public Result<AdminProductVO> get(@PathVariable String id) {
+        return Result.ok(service.get(id));
+    }
+
     @PostMapping
     public Result<AdminProductVO> create(@Valid @RequestBody ProductSaveRequest req) {
         return Result.ok(service.create(req));

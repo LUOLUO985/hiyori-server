@@ -6,6 +6,7 @@ import com.hiyori.mall.auth.mapper.AppUserMapper;
 import com.hiyori.mall.common.BizException;
 import com.hiyori.mall.common.ErrorCode;
 import com.hiyori.mall.config.AppProperties;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
@@ -20,8 +21,11 @@ public class AuthService {
     private final JwtService jwtService;
     private final AppUserMapper userMapper;
     private final Set<String> adminOpenids;
+    private final OwnerPinService ownerPinService;
 
-    public AuthService(WxClient wxClient, JwtService jwtService, AppUserMapper userMapper, AppProperties props) {
+    public AuthService(WxClient wxClient, JwtService jwtService, AppUserMapper userMapper, AppProperties props,
+                       OwnerPinService ownerPinService) {
+        this.ownerPinService = ownerPinService;
         this.wxClient = wxClient;
         this.jwtService = jwtService;
         this.userMapper = userMapper;
@@ -31,9 +35,15 @@ public class AuthService {
 
     public record LoginResult(String token, long expiresIn, UserVO user) {}
 
-    public record UserVO(long id, String nickname, String avatar, String role) {
+    /** adminUntil：用店主密码拿到的临时店主权限到期时间（毫秒）；正式店主 / 普通顾客为 null */
+    public record UserVO(long id, String nickname, String avatar, String role, Long adminUntil) {
         static UserVO of(AppUser u) {
-            return new UserVO(u.getId(), u.getNickname(), u.getAvatar(), u.getRole());
+            return new UserVO(u.getId(), u.getNickname(), u.getAvatar(), u.getRole(), null);
+        }
+
+        static UserVO of(AppUser u, JwtService.TokenInfo token) {
+            if (u.isAdmin() || token == null || !token.ownerSession()) return of(u);
+            return new UserVO(u.getId(), u.getNickname(), u.getAvatar(), AppUser.ROLE_ADMIN, token.ownerUntil().toEpochMilli());
         }
     }
 
@@ -60,6 +70,18 @@ public class AuthService {
 
     public UserVO profile(long userId) {
         return UserVO.of(requireUser(userId));
+    }
+
+    public UserVO profile(long userId, JwtService.TokenInfo token) {
+        return UserVO.of(requireUser(userId), token);
+    }
+
+    /** 已登录用户输入店主密码 → 换一个临时店主 token */
+    public LoginResult ownerPin(AppUser user, String pin) {
+        ownerPinService.verify(user.getId(), pin);
+        Duration ttl = ownerPinService.sessionTtl();
+        String token = jwtService.issueOwner(user.getId(), ttl, ownerPinService.version());
+        return new LoginResult(token, ttl.toSeconds(), UserVO.of(user, jwtService.parse(token)));
     }
 
     private AppUser findOrCreate(String openid) {

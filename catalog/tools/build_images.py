@@ -6,7 +6,7 @@
 
 - 读取 catalog/products.csv，只处理上架且有 source_photo 的商品
 - 方向按 EXIF 摆正后写进像素（不再依赖客户端识别方向）
-- uploads/products/<id>.jpg        长边 1200，详情页用
+- uploads/products/<id>.jpg        长边 1000，详情页用
 - uploads/products/thumb/<id>.jpg  长边 480，列表用
 HEIC 原图需要 macOS 自带的 sips 转码。
 """
@@ -30,8 +30,8 @@ def load(path):
 def build(job):
     pid, src = job
     im = load(src)
-    big = im.copy(); big.thumbnail((1200, 1200), Image.LANCZOS)
-    big.save(os.path.join(OUT, pid + ".jpg"), quality=82, optimize=True, progressive=True)
+    big = im.copy(); big.thumbnail((1000, 1000), Image.LANCZOS)
+    big.save(os.path.join(OUT, pid + ".jpg"), quality=75, optimize=True, progressive=True)
     small = im.copy(); small.thumbnail((480, 480), Image.LANCZOS)
     small.save(os.path.join(OUT, "thumb", pid + ".jpg"), quality=76, optimize=True)
     return pid

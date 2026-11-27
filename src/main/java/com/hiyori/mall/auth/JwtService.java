@@ -14,11 +14,29 @@ import java.util.Date;
 import javax.crypto.SecretKey;
 import org.springframework.stereotype.Service;
 
-/** 无状态登录：token 里只放用户 id，角色每次从库里读，撤销管理员立即生效 */
+/**
+ * 无状态登录：token 里只放用户 id，角色每次从库里读，撤销管理员立即生效。
+ * 输对店主密码时另发一个带 own=true 的短期 token（默认 12 小时），过期后要重新登录。
+ */
 @Service
 public class JwtService {
 
     private static final String ISSUER = "hiyori-mall";
+    private static final String CLAIM_OWNER = "own";
+
+    /**
+     * ownerUntil != null：这是店主密码换来的临时店主 token，到这个时间失效；
+     * pinVersion：签发时店主密码的版本，改了密码旧的临时 token 立即作废。
+     */
+    public record TokenInfo(long userId, Instant ownerUntil, String pinVersion) {
+        public boolean ownerSession() {
+            return ownerUntil != null;
+        }
+
+        public TokenInfo withoutOwner() {
+            return new TokenInfo(userId, null, null);
+        }
+    }
 
     private final SecretKey key;
     private final Duration ttl;
@@ -43,12 +61,30 @@ public class JwtService {
                 .compact();
     }
 
+    /** 店主密码验证通过后的临时店主 token */
+    public String issueOwner(long userId, Duration ownerTtl, String pinVersion) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+                .issuer(ISSUER)
+                .subject(String.valueOf(userId))
+                .claim(CLAIM_OWNER, pinVersion)
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(ownerTtl)))
+                .signWith(key)
+                .compact();
+    }
+
     public long expiresInSeconds() {
         return ttl.toSeconds();
     }
 
     /** 校验签名 + 过期时间，返回用户 id */
     public long parseUserId(String token) {
+        return parse(token).userId();
+    }
+
+    /** 校验签名 + 过期时间，返回用户 id 和是否临时店主 */
+    public TokenInfo parse(String token) {
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(key)
@@ -56,7 +92,9 @@ public class JwtService {
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
-            return Long.parseLong(claims.getSubject());
+            String pinVersion = claims.get(CLAIM_OWNER, String.class);
+            return new TokenInfo(Long.parseLong(claims.getSubject()),
+                    pinVersion != null ? claims.getExpiration().toInstant() : null, pinVersion);
         } catch (JwtException | IllegalArgumentException e) {
             throw new BizException(ErrorCode.UNAUTHORIZED, "登录已过期，请重新登录");
         }
