@@ -35,6 +35,9 @@ public class AuthService {
 
     public record LoginResult(String token, long expiresIn, UserVO user) {}
 
+    /** 网页版管理后台用的固定账号（没有微信 openid，用这个占位）；只能靠店主密码拿到临时店主权限 */
+    static final String WEB_OWNER_OPENID = "web:owner";
+
     /** adminUntil：用店主密码拿到的临时店主权限到期时间（毫秒）；正式店主 / 普通顾客为 null */
     public record UserVO(long id, String nickname, String avatar, String role, Long adminUntil) {
         static UserVO of(AppUser u) {
@@ -82,6 +85,19 @@ public class AuthService {
         Duration ttl = ownerPinService.sessionTtl();
         String token = jwtService.issueOwner(user.getId(), ttl, ownerPinService.version());
         return new LoginResult(token, ttl.toSeconds(), UserVO.of(user, jwtService.parse(token)));
+    }
+
+    /**
+     * 网页版管理后台：不用微信登录，直接输店主密码 → 临时店主 token（和小程序里的店主密码是同一个）。
+     * 所有网页登录共用一个占位账号，所以「连错 5 次锁 15 分钟」对网页是整体生效的，再加上全局锁，猜不动。
+     */
+    public LoginResult webOwnerPin(String pin) {
+        AppUser user = findOrCreate(WEB_OWNER_OPENID);
+        if (!"网页管理".equals(user.getNickname())) {
+            user.setNickname("网页管理");
+            userMapper.updateById(user);
+        }
+        return ownerPin(user, pin);
     }
 
     private AppUser findOrCreate(String openid) {

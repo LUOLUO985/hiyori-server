@@ -133,6 +133,34 @@ class OwnerPinTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void webPinLoginWorksWithoutWechat() throws Exception {
+        webPin("0000")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.msg", containsString("还可以再试 4 次")));
+        String res = webPin("4321")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.role", is("ADMIN")))
+                .andExpect(jsonPath("$.data.user.nickname", is("网页管理")))
+                .andReturn().getResponse().getContentAsString();
+        String owner = "Bearer " + om.readTree(res).at("/data/token").asText();
+        mvc.perform(get("/api/admin/products").header("Authorization", owner)).andExpect(status().isOk());
+    }
+
+    @Test
+    void webPinLocksAfterFiveWrongTries() throws Exception {
+        for (int i = 0; i < 4; i++) webPin("1111").andExpect(status().isBadRequest());
+        webPin("1111").andExpect(jsonPath("$.msg", containsString("分钟后再试")));
+        // 锁定期间输对也不放行
+        webPin("4321").andExpect(jsonPath("$.msg", containsString("分钟后再试")));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions webPin(String pin) throws Exception {
+        return mvc.perform(post("/api/auth/owner-pin")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pin\":\"" + pin + "\"}"));
+    }
+
     private static AppProperties props(String hash) {
         return new AppProperties(null, null, null, null, null, new AppProperties.Owner(hash, 12));
     }

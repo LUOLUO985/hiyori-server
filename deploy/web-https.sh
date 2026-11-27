@@ -35,13 +35,30 @@ sed -e "s|__APP_DIR__|$APP_DIR|g" -e "s|__WEB_DIR__|$WEB_DIR|g" -e "s|__DOMAIN__
 ln -sf /etc/nginx/sites-available/hiyori-web /etc/nginx/sites-enabled/hiyori-web
 nginx -t -q && systemctl reload nginx
 
-echo "== 4/4 自检"
+echo "== 4/5 允许网站跨域调用接口（登录管理后台、保存商品会用到 POST / PUT）"
+ORIGINS="https://$DOMAIN,https://www.$DOMAIN"
+if [ -f .env ]; then
+  cur="$(grep '^APP_CORS_ORIGINS=' .env | cut -d= -f2- || true)"
+  if ! printf '%s' "$cur" | grep -q "https://$DOMAIN"; then
+    new="${cur:+$cur,}$ORIGINS"
+    if grep -q '^APP_CORS_ORIGINS=' .env; then sed -i "s|^APP_CORS_ORIGINS=.*|APP_CORS_ORIGINS=$new|" .env; else echo "APP_CORS_ORIGINS=$new" >> .env; fi
+    docker compose up -d server >/dev/null
+    echo "   APP_CORS_ORIGINS=$new（后端已重启，等它起来）"
+    for i in $(seq 1 30); do curl -fs --max-time 5 http://127.0.0.1:8080/api/categories >/dev/null && break; sleep 3; done
+  else
+    echo "   已包含 https://$DOMAIN"
+  fi
+fi
+
+echo "== 5/5 自检"
 sleep 1
 code_home="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/")"
 code_deep="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/item/p112")"
 code_api="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$DOMAIN/api/categories")"
-echo "   首页 $code_home / 详情页 $code_deep / 接口 $code_api"
-if [ "$code_home" = 200 ] && [ "$code_deep" = 200 ] && [ "$code_api" = 200 ]; then
+# 带上 Origin 发一个 POST：密码随便填，返回 400（密码不对）说明跨域放行了，403 说明被拦
+code_cors="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST "https://$DOMAIN/api/auth/owner-pin" -H "Origin: https://$DOMAIN" -H 'Content-Type: application/json' -d '{"pin":""}')"
+echo "   首页 $code_home / 详情页 $code_deep / 接口 $code_api / 跨域 $code_cors"
+if [ "$code_home" = 200 ] && [ "$code_deep" = 200 ] && [ "$code_api" = 200 ] && [ "$code_cors" != 403 ]; then
   echo "✅ 网站已上线：https://$DOMAIN"
 else
   echo "❌ 有地址打不开，看 sudo tail /var/log/nginx/error.log"; exit 1
