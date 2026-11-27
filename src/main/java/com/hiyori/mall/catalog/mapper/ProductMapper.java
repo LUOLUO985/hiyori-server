@@ -31,6 +31,15 @@ public interface ProductMapper extends BaseMapper<Product> {
             """)
     List<CategoryCount> countOnShelfByCategory();
 
+    /** 每个分类的商品数（含已下架，不含已删除）：后台分类管理用，删分类前也靠它判断 */
+    @Select("""
+            SELECT category_id AS category_id, COUNT(*) AS total
+            FROM product
+            WHERE deleted = 0
+            GROUP BY category_id
+            """)
+    List<CategoryCount> countAllByCategory();
+
     /** 有特价或促销的上架商品数 */
     @Select("""
             SELECT COUNT(*)

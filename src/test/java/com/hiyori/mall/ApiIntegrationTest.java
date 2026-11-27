@@ -44,7 +44,7 @@ class ApiIntegrationTest {
         mvc.perform(get("/api/home"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code", is(0)))
-                .andExpect(jsonPath("$.data.categories.length()", is(10)))
+                .andExpect(jsonPath("$.data.categories.length()", is(12)))
                 .andExpect(jsonPath("$.data.categories[0].id", is("deals")))
                 .andExpect(jsonPath("$.data.categories[0].nameEn", is("Picks")))
                 .andExpect(jsonPath("$.data.categories[0].count", greaterThan(100)))
