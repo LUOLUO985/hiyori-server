@@ -1,5 +1,25 @@
 # Hiyori 亚超 · 后端（hiyori-server）
 
+## At a glance
+
+Hiyori Asian Market is a full-stack retail platform delivered for a real store. It includes a public website, responsive administration interface, WeChat Mini Program client, Java backend, MySQL database, image pipeline, and production deployment.
+
+**Live website:** [gangbishui.cn](https://gangbishui.cn)
+
+### Security and reliability
+
+- JWT authentication with administrator role checks
+- PBKDF2-HMAC-SHA256 owner credential hashing and constant-time comparison
+- Per-user and global failed-login throttling
+- File-signature validation for JPG, PNG, and WEBP uploads
+- Server-generated upload filenames to avoid path traversal
+- Configurable CORS allowlist, HTTPS, secret separation, and scheduled database backups
+- Immutable Flyway migrations and automated integration tests
+
+### Stack
+
+`Java 21` · `Spring Boot 3` · `MyBatis-Plus` · `MySQL` · `Flyway` · `Docker Compose` · `Nginx`
+
 **这个文件夹就是要传到服务器上的全部东西**：后端代码、商品图、商品数据、部署配置。
 
 | 路径 | 内容 |
